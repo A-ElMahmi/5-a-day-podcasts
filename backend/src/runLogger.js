@@ -7,10 +7,13 @@ export async function createRunLogger({ enabled, logPath }) {
     const timestamp = new Date().toISOString();
     const line = `[${timestamp}] ${level.padEnd(5)} ${message}`;
     await appendFile(logPath, `${line}\n`, "utf8");
-    if (enabled) console.log(line);
+    if (enabled) {
+      console.log(line);
+    }
   };
+
   return {
-    info: (message) => write("INFO", message),
-    error: (message) => write("ERROR", message),
+    info: message => write("INFO", message),
+    error: message => write("ERROR", message),
   };
 }

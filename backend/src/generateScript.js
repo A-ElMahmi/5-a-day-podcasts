@@ -48,7 +48,13 @@ export async function generateScript(articles, options = {}) {
                 properties: {
                   speaker: { type: "string", enum: ["HOST", "EXPERT"] },
                   text: { type: "string" },
-                  sourceIds: { type: "array", items: { type: "string", enum: inputArticles.map((article) => article.id) } },
+                  sourceIds: {
+                    type: "array",
+                    items: {
+                      type: "string",
+                      enum: inputArticles.map(article => article.id),
+                    },
+                  },
                 },
               },
             },
@@ -57,8 +63,11 @@ export async function generateScript(articles, options = {}) {
       },
     },
   });
-  if (!response.output_text) throw new Error("The model returned no script text.");
+  if (!response.output_text) {
+    throw new Error("The model returned no script text.");
+  }
   const script = JSON.parse(response.output_text);
-  const words = script.turns.map((turn) => turn.text).join(" ").trim().split(/\s+/).filter(Boolean).length;
+  const words = script.turns.map(turn => turn.text).join(" ").trim().split(/\s+/).filter(Boolean).length;
+
   return { ...script, wordCount: words, estimatedMinutes: Math.round((words / 150) * 10) / 10 };
 }
