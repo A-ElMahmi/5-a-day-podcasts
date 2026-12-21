@@ -1,14 +1,18 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
-export async function createRunLogger({ enabled, logPath }) {
-  await mkdir(path.dirname(logPath), { recursive: true });
+export async function createRunLogger({ enabled, logPath, fileEnabled = true }) {
+  if (fileEnabled) {
+    await mkdir(path.dirname(logPath), { recursive: true });
+  }
   const write = async (level, message) => {
     const timestamp = new Date().toISOString();
     const line = `[${timestamp}] ${level.padEnd(5)} ${message}`;
-    await appendFile(logPath, `${line}\n`, "utf8");
+    if (fileEnabled) {
+      await appendFile(logPath, `${line}\n`, "utf8");
+    }
     if (enabled) {
-      console.log(line);
+      (level === "ERROR" ? console.error : console.log)(line);
     }
   };
 

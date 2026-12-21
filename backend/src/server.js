@@ -6,12 +6,28 @@ import { extractArticle } from "./extractArticle.js";
 import { generateScript } from "./generateScript.js";
 import { generateAudio, getAudioDuration } from "./generateAudio.js";
 import path from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const client = new MongoClient(process.env.MONGODB_URI);
 await client.connect();
 const db = client.db("news_podcast");
 const bucket = new GridFSBucket(db, { bucketName: "audio" });
+const startupRecovery = await db.collection("jobs").updateMany(
+  { status: { $in: ["queued", "running"] } },
+  {
+    $set: {
+      status: "failed",
+      error: "Generation interrupted by server restart. Your articles are still queued and can be retried.",
+      failedAt: new Date(),
+    },
+    $unset: { stage: "", outputPath: "" },
+  },
+);
+if (startupRecovery.modifiedCount) {
+  console.warn(`Marked ${startupRecovery.modifiedCount} interrupted podcast job(s) as failed after restart`);
+}
 const app = express();
 app.use(express.json());
 const account = (req) => {
@@ -178,14 +194,11 @@ app.get("/api/episodes/:id/audio", async (req, res) => {
 });
 async function runJob(id, owner, articles) {
   const jobs = db.collection("jobs"),
-    runDir = path.join(
-      fileURLToPath(new URL("../output/", import.meta.url)),
-      `${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}_${id}`,
-    );
-  await (await import("node:fs/promises")).mkdir(runDir, { recursive: true });
+    runDir = await mkdtemp(path.join(tmpdir(), "news-podcast-"));
   const logger = await (await import("./runLogger.js")).createRunLogger({
-    enabled: process.env.LOG_ENABLED !== "false",
+    enabled: process.env.NODE_ENV === "production" || process.env.LOG_ENABLED !== "false",
     logPath: path.join(runDir, "run.log"),
+    fileEnabled: process.env.NODE_ENV !== "production",
   });
   try {
     await jobs.updateOne({ _id: id }, { $set: { status: "running", stage: "extracting", outputPath: runDir } });
@@ -240,6 +253,9 @@ async function runJob(id, owner, articles) {
   catch (e) {
     await logger.error(e.stack || e.message);
     await jobs.updateOne({ _id: id }, { $set: { status: "failed", error: e.message } });
+  }
+  finally {
+    await rm(runDir, { recursive: true, force: true });
   }
 }
 function publicDoc(d) {

@@ -14,6 +14,7 @@ const signIn = document.querySelector("#sign-in");
 const articlePanel = document.querySelector("#article");
 const message = document.querySelector("#message");
 const action = document.querySelector("#toggle-article");
+document.querySelector("#home-link").href = DAILY_AUDIO_API;
 let email = "";
 let article = null;
 let savedArticle = null;
