@@ -1,4 +1,4 @@
-import { mkdir, writeFile, rm } from "node:fs/promises";
+import { access, mkdir, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -33,19 +33,54 @@ export async function generateAudio(transcript, { outputPath, workDir } = {}) {
   if (!transcript?.turns?.length) {
     throw new Error("Transcript must contain dialogue turns.");
   }
+  const directory = workDir ?? path.dirname(outputPath);
+  await mkdir(directory, { recursive: true });
+  await mkdir(path.dirname(outputPath), { recursive: true });
+  await generateClips(transcript, directory);
+  await stitchClips(transcript, outputPath, directory);
+  return outputPath;
+}
+
+export async function stitchClips(transcript, outputPath, workDir) {
+  const directory = workDir ?? path.dirname(outputPath);
+  const clips = transcript.turns.map((_, index) => path.join(
+    directory,
+    `turn-${String(index + 1).padStart(3, "0")}.mp3`,
+  ));
+  for (const clip of clips) {
+    await access(clip);
+  }
+  const concatList = path.join(directory, "audio-clips.txt");
+  const dialoguePath = path.join(directory, "dialogue.mp3");
+  await writeFile(concatList, clips.map(clip => `file '${path.basename(clip)}'`).join("\n"), "utf8");
+  await runFfmpeg(["-f", "concat", "-safe", "0", "-i", path.resolve(concatList)], dialoguePath, directory);
+  await mixTheme(dialoguePath, outputPath, directory);
+  await rm(concatList, { force: true });
+  await rm(dialoguePath, { force: true });
+  await Promise.all(clips.map(clip => rm(clip, { force: true })));
+  return outputPath;
+}
+
+export async function generateClips(transcript, directory) {
   const voices = {
     HOST: { id: process.env.ELEVENLABS_HOST_VOICE_ID ?? DEFAULT_VOICES[0].id },
     EXPERT: { id: process.env.ELEVENLABS_EXPERT_VOICE_ID ?? DEFAULT_VOICES[1].id },
   };
-  const directory = workDir ?? path.dirname(outputPath);
-  await mkdir(directory, { recursive: true });
-  await mkdir(path.dirname(outputPath), { recursive: true });
   const clips = [];
   let usedDeliveryTags = 0;
   for (const [index, turn] of transcript.turns.entries()) {
     const voice = voices[turn.speaker];
     if (!voice) {
       throw new Error(`Unsupported speaker in transcript turn ${index + 1}: ${turn.speaker}`);
+    }
+    const clip = path.join(directory, `turn-${String(index + 1).padStart(3, "0")}.mp3`);
+    try {
+      await access(clip);
+      clips.push(clip);
+      continue;
+    }
+    catch {
+      // Generate only when a clip is missing.
     }
     const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice.id}?output_format=mp3_44100_64`, {
       method: "POST",
@@ -59,31 +94,13 @@ export async function generateAudio(transcript, { outputPath, workDir } = {}) {
     if (!response.ok) {
       throw new Error(`ElevenLabs audio failed on turn ${index + 1} (${response.status}): ${await response.text()}`);
     }
-    const clip = path.join(directory, `turn-${String(index + 1).padStart(3, "0")}.mp3`);
     await writeFile(clip, Buffer.from(await response.arrayBuffer()));
     clips.push(clip);
     if (deliveryTags.has(turn.deliveryTag) && usedDeliveryTags < 5) {
       usedDeliveryTags++;
     }
   }
-  const concatList = path.join(directory, "audio-clips.txt");
-  const dialoguePath = path.join(directory, "dialogue.mp3");
-  await writeFile(concatList, clips.map(clip => `file '${path.basename(clip)}'`).join("\n"), "utf8");
-  await runFfmpeg([
-    "-f",
-    "concat",
-    "-safe",
-    "0",
-    "-i",
-    path.resolve(concatList),
-  ], dialoguePath, directory);
-  await mixTheme(dialoguePath, outputPath, directory);
-  for (const clip of clips) {
-    await rm(clip, { force: true });
-  }
-  await rm(concatList, { force: true });
-  await rm(dialoguePath, { force: true });
-  return outputPath;
+  return clips;
 }
 
 function speechText(turn, usedDeliveryTags) {

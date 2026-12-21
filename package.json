@@ -8,6 +8,7 @@
     "install:all": "npm install --prefix backend && npm install --prefix web && npm install",
     "dev": "concurrently -k -n api,web \"npm --prefix backend run dev\" \"npm --prefix web run dev\"",
     "build": "npm --prefix web run build",
+    "resume": "node backend/tools/resume.js",
     "build:extension": "node extension/build.js",
     "start": "npm --prefix backend start"
   },
