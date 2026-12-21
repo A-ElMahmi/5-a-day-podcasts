@@ -1,6 +1,10 @@
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const themePath = fileURLToPath(new URL("./assets/podcast-theme.wav", import.meta.url));
+const deliveryTags = new Set(["curious", "thoughtful", "surprised", "concerned", "chuckles"]);
 
 const DEFAULT_VOICES = [
   { name: "Jade", id: "g7LVvkPWALzPxOQbF6OE", role: "HOST" },
@@ -37,6 +41,7 @@ export async function generateAudio(transcript, { outputPath, workDir } = {}) {
   await mkdir(directory, { recursive: true });
   await mkdir(path.dirname(outputPath), { recursive: true });
   const clips = [];
+  let usedDeliveryTags = 0;
   for (const [index, turn] of transcript.turns.entries()) {
     const voice = voices[turn.speaker];
     if (!voice) {
@@ -45,7 +50,11 @@ export async function generateAudio(transcript, { outputPath, workDir } = {}) {
     const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice.id}?output_format=mp3_44100_64`, {
       method: "POST",
       headers: { "xi-api-key": requiredKey(), "Content-Type": "application/json", "Accept": "audio/mpeg" },
-      body: JSON.stringify({ text: turn.text, model_id: "eleven_flash_v2_5", apply_text_normalization: "on" }),
+      body: JSON.stringify({
+        text: speechText(turn, usedDeliveryTags),
+        model_id: "eleven_v4",
+        apply_text_normalization: "on",
+      }),
     });
     if (!response.ok) {
       throw new Error(`ElevenLabs audio failed on turn ${index + 1} (${response.status}): ${await response.text()}`);
@@ -53,15 +62,84 @@ export async function generateAudio(transcript, { outputPath, workDir } = {}) {
     const clip = path.join(directory, `turn-${String(index + 1).padStart(3, "0")}.mp3`);
     await writeFile(clip, Buffer.from(await response.arrayBuffer()));
     clips.push(clip);
+    if (deliveryTags.has(turn.deliveryTag) && usedDeliveryTags < 5) {
+      usedDeliveryTags++;
+    }
   }
   const concatList = path.join(directory, "audio-clips.txt");
+  const dialoguePath = path.join(directory, "dialogue.mp3");
   await writeFile(concatList, clips.map(clip => `file '${path.basename(clip)}'`).join("\n"), "utf8");
-  await runFfmpeg(concatList, outputPath);
+  await runFfmpeg([
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    path.resolve(concatList),
+  ], dialoguePath, directory);
+  await mixTheme(dialoguePath, outputPath, directory);
   for (const clip of clips) {
     await rm(clip, { force: true });
   }
   await rm(concatList, { force: true });
+  await rm(dialoguePath, { force: true });
   return outputPath;
+}
+
+function speechText(turn, usedDeliveryTags) {
+  const tag = turn.deliveryTag;
+  return deliveryTags.has(tag) && usedDeliveryTags < 5 ? `[${tag}] ${turn.text}` : turn.text;
+}
+
+async function mixTheme(dialoguePath, outputPath, directory) {
+  const duration = await getAudioDuration(dialoguePath);
+  const outroDelay = Math.max(0, duration - 6);
+  const filter = [
+    "[0:a]adelay=2000|2000[voice]",
+    "[1:a]atrim=duration=7,volume=0.16,afade=t=in:st=0:d=0.5,afade=t=out:st=6:d=1[intro]",
+    "[2:a]atrim=start=16:duration=8,volume=0.16,afade=t=in:st=0:d=0.5,afade=t=out:st=7:d=1[outro]",
+    `[outro]adelay=${Math.round(outroDelay * 1000)}|${Math.round(outroDelay * 1000)}[delayedOutro]`,
+    "[voice][intro][delayedOutro]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.95[mix]",
+  ].join(";");
+  await runFfmpeg([
+    "-i",
+    dialoguePath,
+    "-i",
+    themePath,
+    "-i",
+    themePath,
+    "-filter_complex",
+    filter,
+    "-map",
+    "[mix]",
+    "-codec:a",
+    "libmp3lame",
+    "-b:a",
+    "128k",
+  ], outputPath, directory);
+}
+
+export function getAudioDuration(audioPath) {
+  return new Promise((resolve, reject) => {
+    const process = spawn("ffprobe", [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration",
+      "-of",
+      "default=noprint_wrappers=1:nokey=1",
+      audioPath,
+    ], { stdio: ["ignore", "pipe", "inherit"] });
+    let output = "";
+    process.stdout.on("data", chunk => output += chunk);
+    process.on("error", reject);
+    process.on("close", (code) => {
+      const duration = Number(output.trim());
+      code === 0 && Number.isFinite(duration)
+        ? resolve(duration)
+        : reject(new Error(`ffprobe failed to read audio duration (status ${code})`));
+    });
+  });
 }
 
 function requiredKey() {
@@ -71,7 +149,7 @@ function requiredKey() {
   return process.env.ELEVEN_LABS_API_KEY;
 }
 
-function runFfmpeg(concatList, outputPath) {
+function runFfmpeg(args, outputPath, directory) {
   return new Promise((resolve, reject) => {
     const process = spawn(
       "ffmpeg",
@@ -80,17 +158,10 @@ function runFfmpeg(concatList, outputPath) {
         "-loglevel",
         "error",
         "-y",
-        "-f",
-        "concat",
-        "-safe",
-        "0",
-        "-i",
-        path.resolve(concatList),
-        "-c",
-        "copy",
+        ...args,
         path.resolve(outputPath),
       ],
-      { stdio: ["ignore", "ignore", "inherit"] },
+      { cwd: directory, stdio: ["ignore", "ignore", "inherit"] },
     );
     process.on("error", reject);
     process.on("close", code => code === 0 ? resolve() : reject(new Error(`ffmpeg exited with status ${code}`)));

@@ -44,10 +44,14 @@ export async function generateScript(articles, options = {}) {
               items: {
                 type: "object",
                 additionalProperties: false,
-                required: ["speaker", "text", "sourceIds"],
+                required: ["speaker", "text", "sourceIds", "deliveryTag"],
                 properties: {
                   speaker: { type: "string", enum: ["HOST", "EXPERT"] },
                   text: { type: "string" },
+                  deliveryTag: {
+                    type: "string",
+                    enum: ["", "curious", "thoughtful", "surprised", "concerned", "chuckles"],
+                  },
                   sourceIds: {
                     type: "array",
                     items: {

@@ -4,7 +4,7 @@ import express from "express";
 import { MongoClient, ObjectId, GridFSBucket } from "mongodb";
 import { extractArticle } from "./extractArticle.js";
 import { generateScript } from "./generateScript.js";
-import { generateAudio } from "./generateAudio.js";
+import { generateAudio, getAudioDuration } from "./generateAudio.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,7 +53,7 @@ app.get("/api/account", async (req, res) => {
     articles: articles.map(publicDoc),
     archive: archive.map(publicDoc),
     episodes: episodes.map(publicEpisode),
-    job: jobs[0] || null,
+    job: jobs[0] ? publicJob(jobs[0]) : null,
   });
 });
 app.post("/api/articles", async (req, res) => {
@@ -132,8 +132,11 @@ app.post("/api/jobs", async (req, res) => {
   runJob(insertedId, owner, articles).catch(console.error);
 });
 app.get("/api/jobs/:id", async (req, res) => {
+  if (!ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: "Invalid job ID" });
+  }
   const j = await db.collection("jobs").findOne({ _id: new ObjectId(req.params.id), owner: account(req) });
-  j ? res.json({ ...j, id: String(j._id), _id: undefined }) : res.sendStatus(404);
+  j ? res.json(publicJob(j)) : res.sendStatus(404);
 });
 app.get("/api/episodes/:id/audio", async (req, res) => {
   try {
@@ -224,7 +227,7 @@ async function runJob(id, owner, articles) {
       sources: full.map(({ title, url }) => ({ title, url })),
       script,
       audioId: String(up.id),
-      duration: script.estimatedMinutes * 60,
+      duration: await getAudioDuration(file),
     };
     const saved = await db.collection("episodes").insertOne(episode);
     await db.collection("articles").updateMany(
@@ -247,6 +250,9 @@ function publicDoc(d) {
     owner: undefined,
     content: undefined,
   };
+}
+function publicJob(job) {
+  return { ...job, id: String(job._id), _id: undefined, owner: undefined };
 }
 function publicEpisode(e) {
   return { ...e, id: String(e._id), _id: undefined, owner: undefined, audioUrl: `/api/episodes/${e._id}/audio` };

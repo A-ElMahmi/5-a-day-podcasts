@@ -63,7 +63,7 @@ async function main() {
     throw new Error("Set ELEVEN_LABS_API_KEY and MONGODB_URI to generate and store podcast audio.");
   }
   const audioPath = path.join(runDir, "episode.mp3");
-  await logger.info("Generating audio with ElevenLabs Flash v2.5");
+  await logger.info("Generating audio with ElevenLabs v4");
   await generateAudio(result, { outputPath: audioPath, workDir: runDir });
   await logger.info(`Audio saved locally: ${audioPath}`);
   await logger.info("Uploading episode audio to MongoDB GridFS");

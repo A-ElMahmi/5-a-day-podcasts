@@ -26,7 +26,10 @@ function App() {
       credentials: "include",
       headers: { "Content-Type": "application/json", ...options.headers },
     });
-    const data = await response.json();
+    const contentType = response.headers.get("content-type") || "";
+    const data = contentType.includes("application/json")
+      ? await response.json()
+      : { error: `Request failed (${response.status})` };
     if (!response.ok) {
       throw new Error(data.error || "Request failed");
     }
@@ -100,6 +103,8 @@ function App() {
         }
       }
       catch (e) {
+        setBusy(false);
+        setJob(null);
         setError(e.message);
       }
     }, 2000);
