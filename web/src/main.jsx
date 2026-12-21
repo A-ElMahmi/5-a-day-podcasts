@@ -1,34 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 
-const sampleAudio = '/sample-episode.mp3';
-const demoEmail = 'demo@example.com';
-const seed = {
-  articles: [
-    { id: 'a1', title: 'How medieval Irish elites feasted and fought at Christmas', url: 'https://www.rte.ie/brainstorm/2026/1209/1421490-christmas-medieval-ireland-christmas-day-1351/' },
-    { id: 'a2', title: 'France deploys heavy security for new nationwide protests', url: 'https://www.rte.ie/news/world/2026/1219/1603476-france-protests/' },
-    { id: 'a3', title: 'What Europe’s new energy targets mean for households', url: 'https://www.example.com/europe-energy-targets' },
-    { id: 'a4', title: 'Scientists map a changing coastline in the North Atlantic', url: 'https://www.example.com/north-atlantic-coastline' },
-  ],
-  archive: [],
-  episodes: [{ id: 'e1', title: 'Christmas, Power and the Streets', createdAt: '2026-12-19T19:30:00Z', duration: 486, audioUrl: sampleAudio, simulated: false, sources: [
-    { title: 'How medieval Irish elites feasted and fought at Christmas', url: 'https://www.rte.ie/brainstorm/2026/1209/1421490-christmas-medieval-ireland-christmas-day-1351/' },
-    { title: 'France deploys heavy security for new nationwide protests', url: 'https://www.rte.ie/news/world/2026/1219/1603476-france-protests/' },
-  ] }],
-};
-
-function readAccount(email) {
-  const saved = localStorage.getItem(`daily-audio:${email.toLowerCase()}`);
-  if (saved) { try { return JSON.parse(saved); } catch { /* use initial account data */ } }
-  return email.toLowerCase() === demoEmail ? seed : { articles: [], archive: [], episodes: [] };
-}
+const emptyAccount = { articles: [], archive: [], episodes: [] };
 
 function App() {
   const [email, setEmail] = useState(() => localStorage.getItem('daily-audio:email') || '');
-  const [account, setAccount] = useState(() => email ? readAccount(email) : { articles: [], archive: [], episodes: [] });
+  const [account, setAccount] = useState(emptyAccount);
   const [selected, setSelected] = useState([]);
   const [activeId, setActiveId] = useState(account.episodes[0]?.id ?? null);
   const [url, setUrl] = useState('');
@@ -40,58 +20,47 @@ function App() {
   const [position, setPosition] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef(null);
+  async function api(path, options = {}) {
+    const response = await fetch(`/api${path}`, { ...options, credentials: 'include', headers: { 'Content-Type': 'application/json', ...options.headers } });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Request failed');
+    return data;
+  }
+  async function loadAccount() { const data = await api('/account'); setAccount(data); if (!activeId && data.episodes[0]) setActiveId(data.episodes[0].id); if (data.job) { setBusy(true); setJob(data.job); } }
+  const [job, setJob] = useState(null);
   const currentEpisode = account.episodes.find((episode) => episode.id === activeId) || account.episodes[0] || null;
 
-  useEffect(() => {
-    if (email) localStorage.setItem(`daily-audio:${email.toLowerCase()}`, JSON.stringify(account));
-  }, [account, email]);
   useEffect(() => { if (email) localStorage.setItem('daily-audio:email', email); }, [email]);
+  useEffect(() => { if (email) fetch('/api/session', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).then(() => loadAccount()).catch((e) => setError(e.message)); }, [email]);
   useEffect(() => {
     if (!currentEpisode) return;
     setPosition(Number(localStorage.getItem(`daily-audio:position:${email}:${currentEpisode.id}`) || 0));
   }, [currentEpisode?.id, email]);
   useEffect(() => {
-    if (!busy) return;
-    const timer = setInterval(() => setProgress((value) => Math.min(100, value + 10)), 450);
+    if (!job || ['completed', 'failed'].includes(job.status)) return;
+    const timer = setInterval(async () => { try { const next = await api(`/jobs/${job.id}`); setJob(next); if (['completed', 'failed'].includes(next.status)) { setBusy(false); if (next.status === 'failed') setError(next.error); else { await loadAccount(); setSelected([]); setActiveId(String(next.episodeId)); } } } catch (e) { setError(e.message); } }, 2000);
     return () => clearInterval(timer);
-  }, [busy]);
-  useEffect(() => {
-    if (busy && progress >= 100) {
-      const selectedArticles = account.articles.filter((article) => selected.includes(article.id));
-      const episode = { id: crypto.randomUUID(), title: `Your daily briefing · ${new Date().toLocaleDateString()}`, createdAt: new Date().toISOString(), duration: 486, audioUrl: sampleAudio, simulated: true, sources: selectedArticles.map(({ title, url: sourceUrl }) => ({ title, url: sourceUrl })) };
-      setAccount((previous) => ({ ...previous, articles: previous.articles.filter((article) => selected.includes(article.id)), archive: [...previous.archive, ...previous.articles.filter((article) => !selected.includes(article.id))], episodes: [episode, ...previous.episodes] }));
-      setActiveId(episode.id); setSelected([]); setBusy(false);
-    }
-  }, [busy, progress]);
+  }, [job?.id, job?.status]);
   const selectedArticles = useMemo(() => account.articles.filter((article) => selected.includes(article.id)), [account.articles, selected]);
 
   function signIn(event) {
     event.preventDefault(); const value = event.currentTarget.elements.email.value.trim().toLowerCase();
     if (!value) return;
-    setEmail(value); setAccount(readAccount(value)); setSelected([]);
-    const next = readAccount(value); setActiveId(next.episodes[0]?.id ?? null);
+    fetch('/api/session', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: value }) }).then(async response => { if (!response.ok) throw new Error('Could not sign in'); setEmail(value); setAccount(emptyAccount); setSelected([]); setActiveId(null); }).catch(e => setError(e.message));
   }
-  function logout() { localStorage.removeItem('daily-audio:email'); setEmail(''); setSelected([]); setAccount({ articles: [], archive: [], episodes: [] }); }
+  function logout() { api('/session', { method: 'DELETE' }).catch(() => {}); localStorage.removeItem('daily-audio:email'); setEmail(''); setSelected([]); setAccount(emptyAccount); }
   function toggle(id) { setSelected((previous) => previous.includes(id) ? previous.filter((item) => item !== id) : previous.length < 5 ? [...previous, id] : previous); }
-  function addArticle(event) {
-    event.preventDefault(); setError('');
-    try {
-      const parsed = new URL(url.trim());
-      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
-      if ([...account.articles, ...account.archive].some((item) => item.url === parsed.href)) { setError('That article is already in your list.'); return; }
-      setAccount((previous) => ({ ...previous, articles: [{ id: crypto.randomUUID(), title: parsed.hostname, url: parsed.href }, ...previous.articles] })); setUrl('');
-    } catch { setError('Enter a valid article URL starting with http:// or https://.'); }
-  }
-  function generate() { if (!selected.length || busy) return; setAccount((previous) => ({ ...previous, archive: [...previous.archive, ...previous.articles.filter((item) => !selected.includes(item.id))], articles: previous.articles.filter((item) => selected.includes(item.id)) })); setBusy(true); setProgress(0); }
+  async function addArticle(event) { event.preventDefault(); setError(''); try { await api('/articles', { method: 'POST', body: JSON.stringify({ url }) }); setUrl(''); await loadAccount(); } catch (e) { setError(e.message); } }
+  async function generate() { if (!selected.length || busy) return; setError(''); setBusy(true); try { const next = await api('/jobs', { method: 'POST', body: JSON.stringify({ articleIds: selected }) }); setJob(next); } catch (e) { setBusy(false); setError(e.message); } }
   function retry() { setError(''); generate(); }
   function playbackPosition(value) { setPosition(value); if (currentEpisode) localStorage.setItem(`daily-audio:position:${email}:${currentEpisode.id}`, String(value)); }
-  function seek(delta) { if (audioRef.current) audioRef.current.currentTime = Math.max(0, Math.min(duration, audioRef.current.currentTime + delta)); }
+  function seek(delta) { const audio = audioRef.current; if (audio && Number.isFinite(audio.duration)) audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + delta)); }
   function formatTime(seconds) { if (!Number.isFinite(seconds)) return '0:00'; return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
   const host = (value) => { try { return new URL(value).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
   return <>
     <header className="topbar"><div className="container app-container d-flex align-items-center justify-content-between"><a className="brand" href="#">Daily Audio<span>.</span></a>{email && <button className="btn btn-link logout" onClick={logout}>Logout</button>}</div></header>
-    {!email ? <div className="modal-backdrop-custom"><form className="account-modal" onSubmit={signIn}><div className="brand mb-3">Daily Audio<span>.</span></div><h1>Welcome back</h1><p>Enter your email to open your podcast library.</p><label htmlFor="account-email" className="form-label">Email address</label><input id="account-email" className="form-control" name="email" type="email" placeholder="you@example.com" required autoFocus/><button className="btn btn-primary w-100 mt-3">Continue</button><small>Try demo@example.com to explore sample content.</small></form></div> : <main className="container app-container py-4 py-lg-5">
+    {!email ? <div className="modal-backdrop-custom"><form className="account-modal" onSubmit={signIn}><div className="brand mb-3">Daily Audio<span>.</span></div><h1>Welcome back</h1><p>Enter your email to open your podcast library.</p><label htmlFor="account-email" className="form-label">Email address</label><input id="account-email" className="form-control" name="email" type="email" placeholder="you@example.com" required autoFocus/><button className="btn btn-primary w-100 mt-3">Continue</button></form></div> : <main className="container app-container py-4 py-lg-5">
       <div className="welcome-row"><div><p className="eyebrow">YOUR DAILY LISTEN</p><h1>Good morning</h1></div><div className="account-chip"><i className="bi bi-person-circle"/> {email}</div></div>
       <div className="row g-4 main-grid">
         <div className="col-lg-5"><section className="player-card"><div className="player-heading"><span className="player-label"><i className="bi bi-soundwave"/> NOW PLAYING</span><button className="sources-button" disabled={!currentEpisode} onClick={() => setSourceEpisode(currentEpisode)}><i className="bi bi-link-45deg"/> Sources</button></div>

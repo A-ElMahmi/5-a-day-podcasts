@@ -7,3 +7,4 @@
 **/logs/
 **/audio_outputs/
 npm-debug.log*
+.npm-cache/

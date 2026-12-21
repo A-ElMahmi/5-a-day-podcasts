@@ -1,0 +1,11 @@
+{
+  "name": "news-podcast",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install --prefix backend && npm install --prefix web && npm install",
+    "dev": "concurrently -k -n api,web \"npm --prefix backend run dev\" \"npm --prefix web run dev\"",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix backend start"
+  },
+  "devDependencies": { "concurrently": "^9.2.1" }
+}
