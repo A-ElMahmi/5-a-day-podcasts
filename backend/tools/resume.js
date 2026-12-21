@@ -1,17 +1,17 @@
 import dotenv from "dotenv";
-import { access, readFile, readdir, writeFile } from "node:fs/promises";
-import { createReadStream } from "node:fs";
+import { access, copyFile, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MongoClient, ObjectId, GridFSBucket } from "mongodb";
 import { extractArticle } from "../src/extractArticle.js";
 import { generateScript } from "../src/generateScript.js";
-import { generateClips, getAudioDuration, stitchClips } from "../src/generateAudio.js";
+import { generateClips, getAudioDuration, mixTheme, stitchClips } from "../src/generateAudio.js";
 
 dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)) });
 
-const stages = ["script", "clips", "stitch", "save"];
+const stages = ["script", "clips", "stitch", "save", "mix"];
 const args = process.argv.slice(2).filter(argument => argument !== "--");
 
 async function main() {
@@ -28,6 +28,10 @@ async function main() {
   const only = args.includes("--only");
   if (!stages.includes(from)) {
     throw new Error(`Unknown stage: ${from}`);
+  }
+  if (from === "mix") {
+    await repairMix(runDir, only);
+    return;
   }
   const scriptPath = path.join(runDir, "script.json");
   let script = await readJson(scriptPath);
@@ -53,6 +57,74 @@ async function main() {
   }
   if (from === "save" || !only) {
     await saveRun(runId, runDir, script);
+  }
+}
+
+async function repairMix(runDir, only) {
+  const file = path.join(runDir, "episode.mp3");
+  const original = path.join(runDir, "episode-before-mix.mp3");
+  const mixed = path.join(runDir, "episode-mixed.mp3");
+  try {
+    await copyFile(file, original, constants.COPYFILE_EXCL);
+  }
+  catch (error) {
+    if (error.code !== "EEXIST") {
+      throw error;
+    }
+  }
+  await mixTheme(original, mixed, runDir, { repair: true });
+  const duration = await getAudioDuration(mixed);
+  if (!only) {
+    await replaceEpisodeAudio(runDir, mixed, duration);
+  }
+  await rename(mixed, file);
+  console.log(`Repaired episode: ${duration.toFixed(2)} seconds`);
+}
+
+async function replaceEpisodeAudio(runDir, file, duration) {
+  const runId = path.basename(runDir);
+  const jobId = runId.match(/_([a-f\d]{24})$/i)?.[1];
+  if (!jobId) {
+    throw new Error("Mix publishing requires a web job run ID.");
+  }
+  const client = new MongoClient(process.env.MONGODB_URI);
+  await client.connect();
+  try {
+    const db = client.db("news_podcast");
+    const job = await db.collection("jobs").findOne({ _id: new ObjectId(jobId) });
+    const episodes = db.collection("episodes");
+    const episode = job?.episodeId && await episodes.findOne({ _id: job.episodeId, owner: job.owner });
+    if (!episode) {
+      throw new Error("The original episode could not be found.");
+    }
+    const bucket = new GridFSBucket(db, { bucketName: "audio" });
+    const upload = bucket.openUploadStream(`${jobId}-mixed.mp3`, { contentType: "audio/mpeg" });
+    try {
+      await pipeline(createReadStream(file), upload);
+      const result = await episodes.updateOne(
+        { _id: episode._id, audioId: episode.audioId },
+        { $set: { audioId: String(upload.id), duration } },
+      );
+      if (!result.matchedCount) {
+        throw new Error("The episode changed during the repair.");
+      }
+    }
+    catch (error) {
+      const current = await episodes.findOne({ _id: episode._id });
+      if (current?.audioId !== String(upload.id)) {
+        await bucket.delete(upload.id).catch(cleanupError => console.error(cleanupError.message));
+        throw error;
+      }
+    }
+    const saved = await episodes.findOne({ _id: episode._id });
+    const audio = await db.collection("audio.files").findOne({ _id: upload.id });
+    if (saved?.audioId !== String(upload.id) || saved.duration !== duration || !audio) {
+      throw new Error("Could not verify the repaired episode in MongoDB.");
+    }
+    console.log("Verified updated episode in MongoDB.");
+  }
+  finally {
+    await client.close();
   }
 }
 

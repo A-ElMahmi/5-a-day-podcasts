@@ -108,19 +108,27 @@ function speechText(turn, usedDeliveryTags) {
   return deliveryTags.has(tag) && usedDeliveryTags < 5 ? `[${tag}] ${turn.text}` : turn.text;
 }
 
-async function mixTheme(dialoguePath, outputPath, directory) {
+export async function mixTheme(dialoguePath, outputPath, directory, { repair = false } = {}) {
   const duration = await getAudioDuration(dialoguePath);
-  const outroDelay = Math.max(0, duration - 6);
+  const dialogueEnd = duration + (repair ? 0 : 2);
+  const outroOverlap = Math.min(15, dialogueEnd);
+  const outroDelay = dialogueEnd - outroOverlap;
+  const outroTrim = 15 - outroOverlap;
+  const intro = repair
+    ? "atrim=start=6:end=20,asetpts=PTS-STARTPTS,volume=0.16,afade=d=1,"
+    + "afade=t=out:st=1:d=13,adelay=6000:all=1"
+    : "atrim=duration=20,asetpts=PTS-STARTPTS,volume=0.16,afade=d=0.5,afade=t=out:st=2:d=18";
   const filter = [
-    "[0:a]adelay=2000|2000[voice]",
-    "[1:a]atrim=duration=7,volume=0.16,afade=t=in:st=0:d=0.5,afade=t=out:st=6:d=1[intro]",
-    "[2:a]atrim=start=16:duration=8,volume=0.16,afade=t=in:st=0:d=0.5,afade=t=out:st=7:d=1[outro]",
+    repair ? "[0:a]asetpts=PTS-STARTPTS[voice]" : "[0:a]adelay=2000:all=1[voice]",
+    `[1:a]${intro}[intro]`,
+    `[2:a]atrim=start=${outroTrim}:end=24,asetpts=PTS-STARTPTS,volume=0.16,`
+    + `afade=d=3,afade=t=out:st=${23 - outroTrim}:d=1[outro]`,
     `[outro]adelay=${Math.round(outroDelay * 1000)}|${Math.round(outroDelay * 1000)}[delayedOutro]`,
     "[voice][intro][delayedOutro]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.95[mix]",
   ].join(";");
   await runFfmpeg([
     "-i",
-    dialoguePath,
+    path.resolve(dialoguePath),
     "-i",
     themePath,
     "-i",

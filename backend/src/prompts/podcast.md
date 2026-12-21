@@ -20,7 +20,7 @@ HOST is curious, intelligent and approachable. The host opens with an engaging r
 EXPERT is knowledgeable and engaging. The expert answers directly, explains background and significance in accessible terms, uses accurate analogies where useful, presents differing perspectives fairly and acknowledges uncertainty.
 
 ### Episode structure
-Open with a concise hook and preview. Discuss the stories in a logical order. For each major topic, explain what happened, relevant background, why it matters, competing perspectives and unresolved questions where the reporting supports them. Combine related stories into a unified discussion and transition naturally between unrelated stories. Close with the main takeaways and important open questions.
+Open with a concise hook and preview. Discuss the stories in a logical order. For each major topic, explain what happened, relevant background, why it matters, competing perspectives and unresolved questions where the reporting supports them. Combine related stories into a unified discussion and transition naturally between unrelated stories. Close with the main takeaways and important open questions, and the phrase "Thanks for listening. See you tomorrow".
 
 ### Voice and pacing
 - Write entirely in English for a broad audience.
