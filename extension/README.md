@@ -9,7 +9,7 @@ npm run build:extension
 For a deployed API, pass its origin to the build command:
 
 ```sh
-npm run build:extension -- https://your-api.example.com
+npm run build:extension -- https://five-a-day-podcasts.onrender.com
 ```
 
 Open `chrome://extensions`, enable Developer mode, select **Load unpacked**, and choose `extension/dist`.

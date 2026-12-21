@@ -1,0 +1,42 @@
+name: Build Chrome extension
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "extension/**"
+      - "backend/package.json"
+      - "backend/package-lock.json"
+      - ".github/workflows/build-extension.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install extension build dependency
+        run: npm ci --prefix backend --omit=dev
+
+      - name: Build extension
+        run: npm run build:extension -- https://five-a-day-podcasts.onrender.com
+
+      - name: Upload extension package
+        uses: actions/upload-artifact@v4
+        with:
+          name: 5-a-day-podcasts-extension
+          path: extension/dist/
+          if-no-files-found: error
+          retention-days: 30
