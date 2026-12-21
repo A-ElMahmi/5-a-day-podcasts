@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Daily Audio</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="http://localhost:3001" target="_blank" rel="noreferrer">Daily Audio<span>.</span></a>
+      <button id="logout" class="logout hidden" type="button">Logout</button>
+    </header>
+    <main>
+      <form id="sign-in" class="card hidden">
+        <p class="eyebrow">YOUR DAILY LISTEN</p>
+        <h1>Welcome back</h1>
+        <p class="muted">Enter your email to open your podcast library.</p>
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" placeholder="you@example.com" required>
+        <button class="primary" type="submit">Continue</button>
+      </form>
+      <section id="article" class="card hidden">
+        <p id="account-email" class="account-chip"></p>
+        <p class="eyebrow">CURRENT ARTICLE</p>
+        <h1 id="article-title"></h1>
+        <p id="article-host" class="muted"></p>
+        <button id="toggle-article" class="primary" type="button">Add article</button>
+      </section>
+      <p id="message" role="status" aria-live="polite"></p>
+    </main>
+    <script src="config.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

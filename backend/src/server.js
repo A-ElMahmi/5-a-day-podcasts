@@ -65,16 +65,44 @@ app.post("/api/articles", async (req, res) => {
     const col = db.collection("articles"),
       owner = account(req),
       url = u.href;
+    const title = typeof req.body.title === "string" ? req.body.title.trim().slice(0, 500) : "";
+    const content = typeof req.body.content === "string" ? req.body.content.trim() : "";
+    if (content.length > 1000000) {
+      return res.status(413).json({ error: "Article content is too large" });
+    }
     let doc = await col.findOne({ owner, url, status: "queued" });
     if (doc) {
+      if (content && !doc.content) {
+        await col.updateOne({ _id: doc._id, owner }, { $set: { title: title || doc.title, content } });
+        doc = { ...doc, title: title || doc.title, content };
+      }
       return res.status(200).json(publicDoc(doc));
     }
-    doc = { owner, url, title: u.hostname, status: "queued", createdAt: new Date() };
+    doc = { owner, url, title: title || u.hostname, status: "queued", createdAt: new Date() };
+    if (content) {
+      doc.content = content;
+    }
     const out = await col.insertOne(doc);
     res.status(201).json(publicDoc({ ...doc, _id: out.insertedId }));
   }
   catch {
     res.status(400).json({ error: "Enter a valid HTTP(S) URL" });
+  }
+});
+app.delete("/api/articles/:id", async (req, res) => {
+  try {
+    const result = await db.collection("articles").deleteOne({
+      _id: new ObjectId(req.params.id),
+      owner: account(req),
+      status: "queued",
+    });
+    return result.deletedCount ? res.sendStatus(204) : res.sendStatus(404);
+  }
+  catch (error) {
+    if (error.name === "BSONError") {
+      return res.sendStatus(400);
+    }
+    throw error;
   }
 });
 app.post("/api/jobs", async (req, res) => {

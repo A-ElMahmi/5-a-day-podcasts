@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Daily Audio",
+  "version": "0.1.0",
+  "description": "Save articles to your Daily Audio podcast queue.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost:3001/*"],
+  "action": {
+    "default_title": "Save to Daily Audio",
+    "default_popup": "popup.html"
+  }
+}

@@ -62,6 +62,18 @@ function App() {
     }
   }, [email]);
   useEffect(() => {
+    if (!email) {
+      return;
+    }
+    const refresh = () => {
+      if (document.visibilityState === "visible") {
+        loadAccount().catch(e => setError(e.message));
+      }
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [email]);
+  useEffect(() => {
     if (!currentEpisode) {
       return;
     }
