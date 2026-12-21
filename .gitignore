@@ -8,4 +8,4 @@
 **/audio_outputs/
 npm-debug.log*
 .npm-cache/
-extension/dist
+**/dist/

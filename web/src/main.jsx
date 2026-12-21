@@ -198,16 +198,20 @@ function App() {
       return "";
     }
   };
-
   return (
     <>
       <header className="topbar">
         <div className="container app-container d-flex align-items-center justify-content-between">
           <a className="brand" href="#">
-            Daily Audio
+            5-a-day Podcasts
             <span>.</span>
           </a>
-          {email && <button className="btn btn-link logout" onClick={logout}>Logout</button>}
+          {email && (
+            <div className="topbar-account">
+              <span className="account-email">{email}</span>
+              <button className="logout" onClick={logout}>Logout</button>
+            </div>
+          )}
         </div>
       </header>
       {!email
@@ -215,7 +219,7 @@ function App() {
             <div className="modal-backdrop-custom">
               <form className="account-modal" onSubmit={signIn}>
                 <div className="brand mb-3">
-                  Daily Audio
+                  5-a-day Podcasts
                   <span>.</span>
                 </div>
                 <h1>Welcome back</h1>
@@ -236,17 +240,6 @@ function App() {
           )
         : (
             <main className="container app-container py-4 py-lg-5">
-              <div className="welcome-row">
-                <div>
-                  <p className="eyebrow">YOUR DAILY LISTEN</p>
-                  <h1>Good morning</h1>
-                </div>
-                <div className="account-chip">
-                  <i className="bi bi-person-circle" />
-                  {" "}
-                  {email}
-                </div>
-              </div>
               <div className="row g-4 main-grid">
                 <div className="col-lg-5">
                   <section className="player-card">
@@ -357,7 +350,6 @@ function App() {
                   <section className="history-section">
                     <div className="section-heading">
                       <div>
-                        <p className="eyebrow">YOUR LIBRARY</p>
                         <h2>Podcast history</h2>
                       </div>
                       <span className="count-pill">{account.episodes.length}</span>
@@ -393,7 +385,6 @@ function App() {
                   <section className="articles-section">
                     <div className="section-heading">
                       <div>
-                        <p className="eyebrow">BUILD YOUR NEXT EPISODE</p>
                         <h2>Saved articles</h2>
                       </div>
                       <span className="count-pill">
@@ -433,7 +424,7 @@ function App() {
                                   <small>
                                     <i className="bi bi-globe2" />
                                     {" "}
-                                    {host(article.url)}
+                                    {article.url}
                                   </small>
                                 </span>
                                 <a
@@ -493,7 +484,6 @@ function App() {
                   <section className="archive-section">
                     <div className="section-heading">
                       <div>
-                        <p className="eyebrow">OUT OF THE QUEUE</p>
                         <h2>Archive</h2>
                       </div>
                       <span className="count-pill">{account.archive.length}</span>
@@ -506,7 +496,7 @@ function App() {
                                 <span className="archive-icon"><i className="bi bi-archive" /></span>
                                 <span>
                                   <strong>{article.title}</strong>
-                                  <small>{host(article.url)}</small>
+                                  <small>{article.url}</small>
                                 </span>
                               </div>
                             ))}

@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "Daily Audio",
+  "name": "5-a-day Podcasts",
   "version": "0.1.0",
-  "description": "Save articles to your Daily Audio podcast queue.",
+  "description": "Save articles to your 5-a-day Podcasts queue.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["http://localhost:3001/*"],
   "action": {
-    "default_title": "Save to Daily Audio",
+    "default_title": "Save to 5-a-day Podcasts",
     "default_popup": "popup.html"
   }
 }

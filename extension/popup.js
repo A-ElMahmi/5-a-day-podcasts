@@ -26,7 +26,7 @@ function showMessage(text, isError = false) {
 async function loadArticle() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) {
-    throw new Error("Open a public article page to use Daily Audio.");
+    throw new Error("Open a public article page to use 5-a-day Podcasts.");
   }
   await chrome.scripting.executeScript({
     target: { tabId: tab.id },

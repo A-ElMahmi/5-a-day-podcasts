@@ -1,4 +1,4 @@
-# Daily Audio Chrome extension
+# 5-a-day Podcasts Chrome extension
 
 Build the unpacked extension for local development:
 
