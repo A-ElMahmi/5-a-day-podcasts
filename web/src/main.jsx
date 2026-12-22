@@ -19,6 +19,7 @@ function App() {
   const [duration, setDuration] = useState(0);
   const [position, setPosition] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
   const audioRef = React.useRef(null);
   async function api(path, options = {}) {
     const response = await fetch(`/api${path}`, {
@@ -184,6 +185,29 @@ function App() {
       audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + delta));
     }
   }
+  function cyclePlaybackRate() {
+    const rates = [1, 1.5, 2, 0.5];
+    const nextRate = rates[(rates.indexOf(playbackRate) + 1) % rates.length];
+    setPlaybackRate(nextRate);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = nextRate;
+    }
+  }
+  async function removeSelected() {
+    if (!selected.length) {
+      return;
+    }
+    setError("");
+    try {
+      await Promise.all(selected.map(id => api(`/articles/${id}`, { method: "DELETE" })));
+      setSelected([]);
+      await loadAccount();
+    }
+    catch (e) {
+      setError(e.message);
+      await loadAccount();
+    }
+  }
   function formatTime(seconds) {
     if (!Number.isFinite(seconds)) {
       return "0:00";
@@ -296,6 +320,7 @@ function App() {
                               onPlay={() => setIsPlaying(true)}
                               onPause={() => setIsPlaying(false)}
                               onEnded={() => setIsPlaying(false)}
+                              onRateChange={event => setPlaybackRate(event.currentTarget.playbackRate)}
                             />
                             <div className="audio-controls">
                               <button aria-label="Back 10 seconds" onClick={() => seek(-10)}>
@@ -314,6 +339,14 @@ function App() {
                               <button aria-label="Forward 10 seconds" onClick={() => seek(10)}>
                                 <i className="bi bi-arrow-clockwise" />
                                 <small>10</small>
+                              </button>
+                              <button
+                                className="speed-button"
+                                aria-label={`Playback speed ${playbackRate} times. Change speed`}
+                                onClick={cyclePlaybackRate}
+                              >
+                                {playbackRate}
+                                x
                               </button>
                             </div>
                             <div className="seek-row">
@@ -387,10 +420,21 @@ function App() {
                       <div>
                         <h2>Saved articles</h2>
                       </div>
-                      <span className="count-pill">
-                        {selected.length}
-                        /5 selected
-                      </span>
+                      <div className="article-selection-controls">
+                        <button
+                          className="delete-selected-button"
+                          aria-label="Delete selected articles"
+                          title="Delete selected articles"
+                          disabled={!selected.length}
+                          onClick={removeSelected}
+                        >
+                          <i className="bi bi-trash3" />
+                        </button>
+                        <span className="count-pill">
+                          {selected.length}
+                          /5 selected
+                        </span>
+                      </div>
                     </div>
                     <form className="add-form" onSubmit={addArticle}>
                       <i className="bi bi-link-45deg" />

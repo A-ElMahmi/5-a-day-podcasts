@@ -4,8 +4,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const themePath = fileURLToPath(new URL("./assets/podcast-theme.wav", import.meta.url));
-const deliveryTags = new Set(["curious", "thoughtful", "surprised", "concerned", "chuckles"]);
-
+const MAX_CONCURRENT_CLIPS = 3;
 const DEFAULT_VOICES = [
   { name: "Jade", id: "g7LVvkPWALzPxOQbF6OE", role: "HOST" },
   { name: "Lawrence", id: "ktkP7Nsj67dw2zcplQYt", role: "EXPERT" },
@@ -66,46 +65,48 @@ export async function generateClips(transcript, directory) {
     HOST: { id: process.env.ELEVENLABS_HOST_VOICE_ID ?? DEFAULT_VOICES[0].id },
     EXPERT: { id: process.env.ELEVENLABS_EXPERT_VOICE_ID ?? DEFAULT_VOICES[1].id },
   };
-  const clips = [];
-  let usedDeliveryTags = 0;
-  for (const [index, turn] of transcript.turns.entries()) {
-    const voice = voices[turn.speaker];
-    if (!voice) {
-      throw new Error(`Unsupported speaker in transcript turn ${index + 1}: ${turn.speaker}`);
+  const clips = transcript.turns.map((_, index) => path.join(
+    directory,
+    `turn-${String(index + 1).padStart(3, "0")}.mp3`,
+  ));
+  let nextIndex = 0;
+  const workerCount = Math.min(MAX_CONCURRENT_CLIPS, transcript.turns.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < transcript.turns.length) {
+      const index = nextIndex++;
+      const turn = transcript.turns[index];
+      const voice = voices[turn.speaker];
+      if (!voice) {
+        throw new Error(`Unsupported speaker in transcript turn ${index + 1}: ${turn.speaker}`);
+      }
+      try {
+        await access(clips[index]);
+        continue;
+      }
+      catch {
+        // Generate only when a clip is missing.
+      }
+      const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice.id}?output_format=mp3_44100_64`, {
+        method: "POST",
+        headers: { "xi-api-key": requiredKey(), "Content-Type": "application/json", "Accept": "audio/mpeg" },
+        body: JSON.stringify({
+          text: turn.text,
+          model_id: "eleven_v4",
+          apply_text_normalization: "on",
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`ElevenLabs audio failed on turn ${index + 1} (${response.status}): ${await response.text()}`);
+      }
+      await writeFile(clips[index], Buffer.from(await response.arrayBuffer()));
     }
-    const clip = path.join(directory, `turn-${String(index + 1).padStart(3, "0")}.mp3`);
-    try {
-      await access(clip);
-      clips.push(clip);
-      continue;
-    }
-    catch {
-      // Generate only when a clip is missing.
-    }
-    const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice.id}?output_format=mp3_44100_64`, {
-      method: "POST",
-      headers: { "xi-api-key": requiredKey(), "Content-Type": "application/json", "Accept": "audio/mpeg" },
-      body: JSON.stringify({
-        text: speechText(turn, usedDeliveryTags),
-        model_id: "eleven_v4",
-        apply_text_normalization: "on",
-      }),
-    });
-    if (!response.ok) {
-      throw new Error(`ElevenLabs audio failed on turn ${index + 1} (${response.status}): ${await response.text()}`);
-    }
-    await writeFile(clip, Buffer.from(await response.arrayBuffer()));
-    clips.push(clip);
-    if (deliveryTags.has(turn.deliveryTag) && usedDeliveryTags < 5) {
-      usedDeliveryTags++;
-    }
+  });
+  const results = await Promise.allSettled(workers);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) {
+    throw failure.reason;
   }
   return clips;
-}
-
-function speechText(turn, usedDeliveryTags) {
-  const tag = turn.deliveryTag;
-  return deliveryTags.has(tag) && usedDeliveryTags < 5 ? `[${tag}] ${turn.text}` : turn.text;
 }
 
 export async function mixTheme(dialoguePath, outputPath, directory, { repair = false } = {}) {

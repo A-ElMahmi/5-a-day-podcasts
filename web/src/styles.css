@@ -170,6 +170,7 @@ body {
   letter-spacing: 0.3px;
 }
 .audio-controls {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -189,6 +190,12 @@ body {
 }
 .audio-controls > button small {
   font-size: 10px;
+}
+.audio-controls > .speed-button {
+  position: absolute;
+  right: 0;
+  font-size: 12px;
+  font-weight: 600;
 }
 .audio-controls .play-button {
   width: 52px;
@@ -258,6 +265,11 @@ body {
   border-radius: 20px;
   font-size: 10px;
   font-weight: 700;
+}
+.article-selection-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 .history-list {
   display: grid;
@@ -363,6 +375,19 @@ body {
 .article-row.selected {
   background: #f1f7ff;
   border-color: #9fc4f1;
+}
+.delete-selected-button {
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  padding: 5px 8px;
+}
+.delete-selected-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.delete-selected-button:not(:disabled):hover {
+  color: #c0392b;
 }
 .article-row .form-check-input {
   margin: 0;
