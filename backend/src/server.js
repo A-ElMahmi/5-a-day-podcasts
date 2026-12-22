@@ -6,7 +6,7 @@ import { extractArticle } from "./extractArticle.js";
 import { generateScript } from "./generateScript.js";
 import { generateAudio, getAudioDuration } from "./generateAudio.js";
 import path from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
@@ -194,19 +194,29 @@ app.get("/api/episodes/:id/audio", async (req, res) => {
 });
 async function runJob(id, owner, articles) {
   const jobs = db.collection("jobs"),
-    runDir = await mkdtemp(path.join(tmpdir(), "news-podcast-"));
+    isProduction = process.env.NODE_ENV === "production",
+    runId = `${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}_${id}`,
+    runDir = isProduction
+      ? await mkdtemp(path.join(tmpdir(), "news-podcast-"))
+      : path.join(fileURLToPath(new URL("../output/", import.meta.url)), runId);
+  await mkdir(runDir, { recursive: true });
   const logger = await (await import("./runLogger.js")).createRunLogger({
-    enabled: process.env.NODE_ENV === "production" || process.env.LOG_ENABLED !== "false",
+    enabled: isProduction || process.env.LOG_ENABLED !== "false",
     logPath: path.join(runDir, "run.log"),
-    fileEnabled: process.env.NODE_ENV !== "production",
+    fileEnabled: !isProduction,
   });
   try {
-    await jobs.updateOne({ _id: id }, { $set: { status: "running", stage: "extracting", outputPath: runDir } });
+    await jobs.updateOne(
+      { _id: id },
+      { $set: { status: "running", stage: "Gathering your stories", progress: 0, outputPath: runDir } },
+    );
+    const sectionOneStep = 30 / (articles.length + 1);
     await logger.info(`Starting generation with ${articles.length} articles`);
     const full = [];
     for (const a of articles) {
       await logger.info(`Extracting ${a.url}`);
       full.push(a.content ? a : await extractArticle(a.url));
+      await jobs.updateOne({ _id: id }, { $inc: { progress: sectionOneStep } });
     }
     await db.collection("articles").bulkWrite(articles.map((a, i) => ({
       updateOne: {
@@ -214,8 +224,12 @@ async function runJob(id, owner, articles) {
         update: { $set: { title: full[i].title, content: full[i].content } },
       },
     })));
-    await jobs.updateOne({ _id: id }, { $set: { stage: "script" } });
+    await jobs.updateOne({ _id: id }, { $set: { stage: "Shaping the conversation" } });
     const script = await generateScript(full);
+    await jobs.updateOne(
+      { _id: id },
+      { $inc: { progress: sectionOneStep }, $set: { stage: "Bringing the voices to life" } },
+    );
     const textOutput = `${script.title}\n`
       + `${script.wordCount} words · about ${script.estimatedMinutes} minutes\n\n`
       + `${script.turns.map(t => `${t.speaker}: ${t.text}`).join("\n\n")}\n`;
@@ -226,10 +240,16 @@ async function runJob(id, owner, articles) {
     }, null, 2));
     await writeFile(path.join(runDir, "script.txt"), textOutput);
     await logger.info("Script saved");
-    await jobs.updateOne({ _id: id }, { $set: { stage: "audio" } });
     const file = path.join(runDir, "episode.mp3");
-    await generateAudio(script, { outputPath: file, workDir: runDir });
+    const sectionTwoStep = 70 / (script.turns.length + 2);
+    await generateAudio(script, {
+      outputPath: file,
+      workDir: runDir,
+      onClipComplete: () => jobs.updateOne({ _id: id }, { $inc: { progress: sectionTwoStep } }),
+      onStage: stage => jobs.updateOne({ _id: id }, { $inc: { progress: sectionTwoStep }, $set: { stage } }),
+    });
     await logger.info("Audio generated");
+    await jobs.updateOne({ _id: id }, { $set: { stage: "Packing up your podcast" } });
     const up = bucket.openUploadStream(`${id}.mp3`, { contentType: "audio/mpeg" });
     const { createReadStream } = await import("node:fs");
     await new Promise((ok, no) => createReadStream(file).pipe(up).on("finish", ok).on("error", no));
@@ -247,7 +267,11 @@ async function runJob(id, owner, articles) {
       { _id: { $in: articles.map(a => a._id) } },
       { $set: { status: "covered", episodeId: saved.insertedId } },
     );
-    await jobs.updateOne({ _id: id }, { $set: { status: "completed", episodeId: saved.insertedId } });
+    await jobs.updateOne({ _id: id }, { $inc: { progress: sectionTwoStep } });
+    await jobs.updateOne(
+      { _id: id },
+      { $set: { status: "completed", stage: "Your next listen is ready", progress: 100, episodeId: saved.insertedId } },
+    );
     await logger.info("Generation completed");
   }
   catch (e) {
@@ -255,7 +279,9 @@ async function runJob(id, owner, articles) {
     await jobs.updateOne({ _id: id }, { $set: { status: "failed", error: e.message } });
   }
   finally {
-    await rm(runDir, { recursive: true, force: true });
+    if (isProduction) {
+      await rm(runDir, { recursive: true, force: true });
+    }
   }
 }
 function publicDoc(d) {

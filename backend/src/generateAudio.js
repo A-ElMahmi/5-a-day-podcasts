@@ -28,14 +28,15 @@ export async function listVoices() {
   }));
 }
 
-export async function generateAudio(transcript, { outputPath, workDir } = {}) {
+export async function generateAudio(transcript, { outputPath, workDir, onClipComplete, onStage } = {}) {
   if (!transcript?.turns?.length) {
     throw new Error("Transcript must contain dialogue turns.");
   }
   const directory = workDir ?? path.dirname(outputPath);
   await mkdir(directory, { recursive: true });
   await mkdir(path.dirname(outputPath), { recursive: true });
-  await generateClips(transcript, directory);
+  await generateClips(transcript, directory, { onClipComplete });
+  await onStage?.("Tuning the final mix");
   await stitchClips(transcript, outputPath, directory);
   return outputPath;
 }
@@ -60,7 +61,7 @@ export async function stitchClips(transcript, outputPath, workDir) {
   return outputPath;
 }
 
-export async function generateClips(transcript, directory) {
+export async function generateClips(transcript, directory, { onClipComplete } = {}) {
   const voices = {
     HOST: { id: process.env.ELEVENLABS_HOST_VOICE_ID ?? DEFAULT_VOICES[0].id },
     EXPERT: { id: process.env.ELEVENLABS_EXPERT_VOICE_ID ?? DEFAULT_VOICES[1].id },
@@ -81,6 +82,7 @@ export async function generateClips(transcript, directory) {
       }
       try {
         await access(clips[index]);
+        await onClipComplete?.();
         continue;
       }
       catch {
@@ -99,6 +101,7 @@ export async function generateClips(transcript, directory) {
         throw new Error(`ElevenLabs audio failed on turn ${index + 1} (${response.status}): ${await response.text()}`);
       }
       await writeFile(clips[index], Buffer.from(await response.arrayBuffer()));
+      await onClipComplete?.();
     }
   });
   const results = await Promise.allSettled(workers);

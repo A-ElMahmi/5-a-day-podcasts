@@ -14,7 +14,6 @@ function App() {
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [progress] = useState(0);
   const [sourceEpisode, setSourceEpisode] = useState(null);
   const [duration, setDuration] = useState(0);
   const [position, setPosition] = useState(0);
@@ -513,14 +512,14 @@ function App() {
                     {busy && (
                       <div className="generation-status">
                         <div className="d-flex justify-content-between">
-                          <span>Putting your stories together</span>
+                          <span>{job?.stage || "Putting your stories together"}</span>
                           <span>
-                            {progress}
+                            {Math.round(job?.progress || 0)}
                             %
                           </span>
                         </div>
                         <div className="progress mt-2">
-                          <div className="progress-bar" style={{ width: `${progress}%` }} />
+                          <div className="progress-bar" style={{ width: `${job?.progress || 0}%` }} />
                         </div>
                       </div>
                     )}

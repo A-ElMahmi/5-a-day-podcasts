@@ -4,7 +4,7 @@
 
 🚀 [Try the live app](https://five-a-day-podcasts.onrender.com/) (For demo, use `hello@elevenlabs.io` account)
 
-🌐 Download the chrome extension from the [Github artifact](https://github.com/A-ElMahmi/5-a-day-podcasts/actions/runs/50839501826/artifacts/17454493315)
+🌐 Download the chrome extension from the [Github artifact](https://github.com/A-ElMahmi/5-a-day-podcasts/actions/runs/51056098228/artifacts/17545856895)
 
 ![5-a-day Podcasts web player, episode history and article archive](screenshots/home-podcast-paused-elevenlabs-podcast.png)
 
