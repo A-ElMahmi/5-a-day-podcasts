@@ -1,6 +1,7 @@
 const api = async (path, email, options = {}) => {
   const response = await fetch(`${DAILY_AUDIO_API}/api${path}`, {
     ...options,
+    credentials: "omit",
     headers: { "Content-Type": "application/json", "x-account-email": email, ...options.headers },
   });
   if (!response.ok) {
@@ -14,14 +15,23 @@ const signIn = document.querySelector("#sign-in");
 const articlePanel = document.querySelector("#article");
 const message = document.querySelector("#message");
 const action = document.querySelector("#toggle-article");
+const signInButton = signIn.querySelector("button[type=submit]");
 document.querySelector("#home-link").href = DAILY_AUDIO_API;
 let email = "";
 let article = null;
 let savedArticle = null;
+let loading = false;
 
 function showMessage(text, isError = false) {
   message.textContent = text;
   message.classList.toggle("error", isError);
+}
+
+function setButtonLoading(button, label, isLoading) {
+  button.disabled = isLoading;
+  button.innerHTML = isLoading
+    ? `<span class="spinner" aria-hidden="true"></span>${label}`
+    : label;
 }
 
 async function loadArticle() {
@@ -49,6 +59,11 @@ async function loadArticle() {
 }
 
 async function showSignedIn() {
+  loading = true;
+  action.disabled = true;
+  article = null;
+  savedArticle = null;
+  showMessage("");
   signIn.classList.add("hidden");
   articlePanel.classList.remove("hidden");
   document.querySelector("#logout").classList.remove("hidden");
@@ -60,16 +75,22 @@ async function showSignedIn() {
     const account = await api("/account", email);
     savedArticle = account.articles.find(item => new URL(item.url).href === new URL(article.url).href) || null;
     action.textContent = savedArticle ? "Remove article" : "Add article";
+    action.disabled = false;
   }
   catch (error) {
     showMessage(error.message, true);
     action.disabled = true;
+  }
+  finally {
+    loading = false;
   }
 }
 
 signIn.addEventListener("submit", async (event) => {
   event.preventDefault();
   email = new FormData(signIn).get("email").trim().toLowerCase();
+  action.disabled = true;
+  setButtonLoading(signInButton, "Signing in…", true);
   try {
     await api("/session", email, { method: "POST", body: JSON.stringify({ email }) });
     await chrome.storage.local.set({ email });
@@ -78,11 +99,16 @@ signIn.addEventListener("submit", async (event) => {
   catch (error) {
     showMessage(error.message, true);
   }
+  finally {
+    setButtonLoading(signInButton, "Continue", false);
+  }
 });
 
 document.querySelector("#logout").addEventListener("click", async () => {
   await chrome.storage.local.remove("email");
   email = "";
+  article = null;
+  savedArticle = null;
   articlePanel.classList.add("hidden");
   document.querySelector("#logout").classList.add("hidden");
   signIn.classList.remove("hidden");
@@ -90,8 +116,11 @@ document.querySelector("#logout").addEventListener("click", async () => {
 });
 
 action.addEventListener("click", async () => {
-  action.disabled = true;
-  action.textContent = savedArticle ? "Removing…" : "Saving…";
+  if (loading || !email || !article) {
+    return;
+  }
+  const savedLabel = savedArticle ? "Remove article" : "Add article";
+  setButtonLoading(action, savedArticle ? "Removing…" : "Saving…", true);
   showMessage("");
   try {
     if (savedArticle) {
@@ -106,10 +135,10 @@ action.addEventListener("click", async () => {
       });
       showMessage("Article saved to your queue.");
     }
-    action.textContent = savedArticle ? "Remove article" : "Add article";
+    setButtonLoading(action, savedArticle ? "Remove article" : "Add article", false);
   }
   catch (error) {
-    action.textContent = savedArticle ? "Remove article" : "Add article";
+    setButtonLoading(action, savedLabel, false);
     showMessage(error.message, true);
   }
   finally {

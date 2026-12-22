@@ -33,7 +33,7 @@ app.use(express.json());
 const account = (req) => {
   const cookie = req.headers.cookie?.split(";").map(part => part.trim()).find(part => part.startsWith("account="));
 
-  return decodeURIComponent(cookie?.slice(8) || req.header("x-account-email") || "").trim().toLowerCase();
+  return decodeURIComponent(req.header("x-account-email") || cookie?.slice(8) || "").trim().toLowerCase();
 };
 app.post("/api/session", (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
